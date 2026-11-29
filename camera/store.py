@@ -131,15 +131,26 @@ class CameraStore:
 
     def kinds_sent_today(self, stream_id: str) -> dict[str, int]:
         """这个聊天今天（东京时间）已发出的各种照片张数（casual/face），不算豁免和被重置的。"""
+        return self._count_today("stream_id=?", (stream_id,))
+
+    def kinds_sent_today_to(self, requester: dict[str, Any] | None) -> dict[str, int]:
+        """今天（东京时间）在所有聊天里拍给这个人的各种照片张数，不算豁免和被重置的。"""
+        platform, user_id = (requester or {}).get("platform"), (requester or {}).get("user_id")
+        if not (platform and user_id):
+            return {}
+        return self._count_today("1=1", (), lambda record: (record.get("requester") or {}).get("platform") == platform
+                                 and str((record.get("requester") or {}).get("user_id")) == str(user_id))
+
+    def _count_today(self, where: str, args: tuple, keep=lambda record: True) -> dict[str, int]:
         day = datetime.now(QUOTA_TIMEZONE).date().isoformat()
         with closing(sqlite3.connect(self.db)) as con:
-            rows = con.execute("SELECT record FROM tasks WHERE stream_id=? AND status='sent'", (stream_id,)).fetchall()
+            rows = con.execute(f"SELECT record FROM tasks WHERE {where} AND status='sent'", args).fetchall()
         counts: dict[str, int] = {}
         for (raw,) in rows:
             record = json.loads(raw)
             quota = record.get("quota") or {}
             kind = (record.get("plan") or {}).get("photo_kind")
-            if quota.get("day") == day and not quota.get("exempt") and not quota.get("reset") and kind:
+            if quota.get("day") == day and not quota.get("exempt") and not quota.get("reset") and kind and keep(record):
                 counts[kind] = counts.get(kind, 0) + 1
         return counts
 

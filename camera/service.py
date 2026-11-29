@@ -32,10 +32,11 @@ DEFAULTS = {
     "review_model": "gpt-6.2-sol", "image_model": "gpt-image-2.5-sunburst", "check_model": "gpt-6.2-sol",
     "quality": "high", "timeout_seconds": 300,
 }
-# 两种照片，按稀有程度从低到高：日常分享不限量；露脸每个聊天每天三张。
+# 两种照片，按稀有程度从低到高：日常分享不限量；露脸每个聊天每天三张，每人每天一张（各聊天合计）。
 PHOTO_KINDS = ("casual", "face")
 KIND_NAMES = {"casual": "日常分享", "face": "露脸照"}
 FACE_DAILY_LIMIT = 3
+FACE_PERSON_DAILY_LIMIT = 1
 # 构图卡：日常分享一套，她自己拍的露脸照一套；身边的人帮拍不用卡
 CASUAL_CARDS = ("c_hold", "c_desk", "c_outfit", "c_feet", "c_lap", "c_table")
 FACE_CARDS = ("s_arm", "s_timer", "s_high")
@@ -356,10 +357,11 @@ class PhotoService:
         return {"file": name, "sha256": hashlib.sha256(raw).hexdigest(), "msg_id": msg_id, "image_index": image_index}
 
     def _photo_options(self, record: dict[str, Any]) -> dict[str, list[str]]:
-        """这次可用的照片种类，各自带上打乱好的构图卡。露脸每个聊天每天三张，日常分享总是可用。
-        店长、本地预览和每日分享不受额度限制。"""
+        """这次可用的照片种类，各自带上打乱好的构图卡。露脸每个聊天每天三张、每人每天一张（各聊天合计），
+        日常分享总是可用。店长、本地预览和每日分享不受额度限制。"""
         exempt = record["quota"]["exempt"]
         used = {} if exempt else self.store.kinds_sent_today(record["stream_id"])
+        used_by_person = {} if exempt else self.store.kinds_sent_today_to(record.get("requester"))
         recent = [] if exempt else self.store.recent_cards(record["stream_id"])
 
         def shuffled(cards: tuple[str, ...], avoid: int) -> list[str]:
@@ -369,7 +371,7 @@ class PhotoService:
             return order + recent_kind  # 最近用过的排到最后，此刻只适合它时仍可选
 
         options = {"casual": shuffled(CASUAL_CARDS, CASUAL_AVOID)}
-        if exempt or used.get("face", 0) < FACE_DAILY_LIMIT:
+        if exempt or (used.get("face", 0) < FACE_DAILY_LIMIT and used_by_person.get("face", 0) < FACE_PERSON_DAILY_LIMIT):
             options["face"] = shuffled(FACE_CARDS, FACE_AVOID)
         return options
 

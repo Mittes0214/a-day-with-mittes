@@ -1,5 +1,5 @@
-"""两种照片的额度：露脸每个聊天每天三张，日常分享不限；
-额度只按这个聊天今天已发出的照片算，店长、本地预览和每日分享不受限。"""
+"""两种照片的额度：露脸每个聊天每天三张、每人每天一张（各聊天合计），日常分享不限；
+额度只按今天已发出的照片算（每个聊天、每个人分别计），店长、本地预览和每日分享不受限。"""
 
 from datetime import datetime
 from pathlib import Path
@@ -69,11 +69,28 @@ def test_face_is_three_per_chat_per_day_then_downgrades(store):
     service = service_for(store)
     assert set(service._photo_options(store.create(request(1)))) == {"casual", "face"}
     for index in range(2, 5):
-        assert "face" in service._photo_options(store.create(request(100 + index)))
-        sent(store, index, "face", "s_arm")
-    assert set(service._photo_options(store.create(request(10)))) == {"casual"}
+        user = f"guest-{index}"
+        assert "face" in service._photo_options(store.create(request(100 + index, user=user)))
+        sent(store, index, "face", "s_arm", user=user)
+    assert set(service._photo_options(store.create(request(10, user="newcomer")))) == {"casual"}
     # 其他聊天不受影响
-    assert "face" in service._photo_options(store.create(request(11, stream="other")))
+    assert "face" in service._photo_options(store.create(request(11, stream="other", user="newcomer")))
+
+
+def test_face_is_one_per_person_per_day_across_chats(store):
+    service = service_for(store)
+    sent(store, 1, "face", "s_arm", user="koko")
+    # 同一个人在这个聊天和别的聊天都用完了，别人不受影响
+    assert set(service._photo_options(store.create(request(2, user="koko")))) == {"casual"}
+    assert set(service._photo_options(store.create(request(3, stream="other", user="koko")))) == {"casual"}
+    assert "face" in service._photo_options(store.create(request(4, user="niya")))
+    # 同一个号码换平台算另一个人；日常分享不占这一张
+    other = store.create({**request(5, user="koko"), "requester": {"platform": "telegram", "user_id": "koko"}})
+    assert "face" in service._photo_options(other)
+    sent(store, 6, "casual", "c_hold", user="niya")
+    assert "face" in service._photo_options(store.create(request(7, user="niya")))
+    assert store.kinds_sent_today_to({"platform": "qq", "user_id": "koko"}) == {"face": 1}
+    assert store.kinds_sent_today_to(None) == {}
 
 
 @pytest.mark.parametrize("kwargs", [{"persona": "Sweyn"}, {"preview": True}])
@@ -90,7 +107,7 @@ def test_cards_avoid_the_ones_just_used_in_this_chat(store):
     service = service_for(store)
     sent(store, 1, "casual", "c_feet")
     sent(store, 2, "casual", "c_hold")
-    sent(store, 3, "face", "s_timer")
+    sent(store, 3, "face", "s_timer", user="someone-else")
     for index in range(20):
         options = service._photo_options(store.create(request(100 + index)))
         assert sorted(options["casual"]) == sorted(service_module.CASUAL_CARDS)
