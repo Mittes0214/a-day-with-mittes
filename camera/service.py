@@ -283,7 +283,7 @@ class PhotoService:
         record = {
             "stream_id": stream_id, "source_msg_id": source_msg_id,
             "instruction": instruction.strip(), "source_text": source_text[:2000], "context": context,
-            "snapshot": snapshot, "settings": settings, "preview": preview, "prompt_version": "phone-photo-v20",
+            "snapshot": snapshot, "settings": settings, "preview": preview, "prompt_version": "phone-photo-v21",
             "images": [], "references": [],
             "previous_photo": None,
             "requester": requester, "requester_name": requester_name, "requester_persona": requester_persona,
