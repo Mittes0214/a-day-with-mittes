@@ -1,0 +1,38 @@
+[
+  {
+    "number": 2,
+    "outfit": "浅蓝猫脸印花短袖睡衣配白翻领",
+    "part": "outer",
+    "filename": "02_浅蓝猫脸印花短袖睡衣配白翻领_外搭.png",
+    "references": [
+      "/home/mittes/Mittes-1.0.0-dev/bak/sleepwear-v1/stage/character/art-direction/reference-outer.png",
+      "/home/mittes/Mittes-1.0.0-dev/bak/sleepwear-v1/refs/ref1.png"
+    ],
+    "reference_role": "fixed style and presentation only",
+    "prompt": "Use case: stylized-concept. Generate a NEW clothing-only anime costume reference sheet.\nThe supplied image is the STRICT STYLE AND PRESENTATION reference, not the garment design. Match its airy hand-drawn Japanese anime illustration: thin warm-brown linework, almost-white clean background, softly colored flat fills, broad simple folds with only one or two gentle cel-shadow tones, small warm-brown handwritten Chinese labels, a pastel title underline and a few palette dots. No realistic fabric grain, gradients, photographic lighting, 3D, dense diagram grids or heavy black outlines.\nCreate the specific clothing described below. Preserve this outfit's own cut, color and practical details; do not copy the maid uniform's frills or silhouette.\nOutfit: 浅蓝猫脸印花短袖睡衣配白翻领\n上身：浅蓝色细棉短袖睡衣上衣，白色大西装翻领，领边一道浅蓝细滚边；满身是白色线描的圆圆猫脸印花，猫耳朵和鼻子点粉红色；袖口和衣摆都是波浪形的扇贝边；左胸一个贴袋，门襟一排白色小纽扣；宽松，长度盖过睡裤腰头\n下身：同一套的浅蓝猫脸印花睡短裤，松紧腰，宽松，裤脚是同样的扇贝边，长到大腿中间\n鞋袜中的袜子：白色棉质短袜\n鞋：浅蓝色毛绒平底包头拖鞋\n发饰规则（只提取发饰，不画头发）：洗完擦干后松松披着，头顶戴一条白色毛巾布发带，在头顶偏一侧系成两只立起来的兔耳结\nComposition: large empty front garment view and smaller consistent back view, plus separate shoes, socks and explicitly described accessories. Do not add any optional or extra garments; draw no small items. Background must stay near-white paper, never dark; never draw hair. Hair ribbons/headbands may be drawn alone, never hair. Show full garments unclipped with generous margins. Short title “浅蓝猫脸印花短袖睡衣配白翻领”; only short useful labels, not the entire description. Do not copy the reference image’s Set 01/09 numbering; omit set numbers entirely.\nOnly empty garments laid flat. No people, skin, face, head, hair, body silhouettes, mannequins or anatomical shaping. No underwear, safety shorts, invented items, logos or watermark. Sweet refined Japanese wardrobe reference, same visual language as the reference image.\n\nThe SECOND image is a garment-design reference only: take ONLY the clothing style (cut, collar, sleeves, hem, print, trims) from it. Ignore the person, pose, body, hair, halo, pillow, art style, lighting, background and any text in it. Art style comes only from the FIRST image. Draw the garments modestly as empty flat clothing.",
+    "settings": {
+      "image_model": "gpt-image-2.6-sunburst",
+      "size": "1536x1024",
+      "quality": "high"
+    },
+    "seconds": 27
+  },
+  {
+    "number": 3,
+    "outfit": "白色荷叶领宽松睡衣外套配蕾丝边吊带睡裙",
+    "part": "outer",
+    "filename": "03_白色荷叶领宽松睡衣外套配蕾丝边吊带睡裙_外搭.png",
+    "references": [
+      "/home/mittes/Mittes-1.0.0-dev/bak/sleepwear-v1/stage/character/art-direction/reference-outer.png",
+      "/home/mittes/Mittes-1.0.0-dev/bak/sleepwear-v1/refs/ref2.png"
+    ],
+    "reference_role": "fixed style and presentation only",
+    "prompt": "Use case: stylized-concept. Generate a NEW clothing-only anime costume reference sheet.\nThe supplied image is the STRICT STYLE AND PRESENTATION reference, not the garment design. Match its airy hand-drawn Japanese anime illustration: thin warm-brown linework, almost-white clean background, softly colored flat fills, broad simple folds with only one or two gentle cel-shadow tones, small warm-brown handwritten Chinese labels, a pastel title underline and a few palette dots. No realistic fabric grain, gradients, photographic lighting, 3D, dense diagram grids or heavy black outlines.\nCreate the specific clothing described below. Preserve this outfit's own cut, color and practical details; do not copy the maid uniform's frills or silhouette.\nOutfit: 白色荷叶领宽松睡衣外套配蕾丝边吊带睡裙\n上身：白色细棉吊带睡裙上身，细肩带，胸口一圈白色荷叶花边，正中系一个浅蓝色缎带小蝴蝶结；外面披一件白色宽松长袖睡衣外套，前襟敞开不扣，宽大的荷叶边方领像披肩一样盖住肩膀，袖子很长、盖过手背，袖口一圈荷叶边；外套两侧缝从腋下到衣摆用浅蓝色缎带交叉系带，下摆两侧各垂一个浅蓝色缎带蝴蝶结；外套长到大腿中间，常常滑下肩头\n下身：同一条吊带睡裙的裙身，宽松直身，长到大腿中下，下摆是一圈波浪形扇贝边\n鞋袜中的袜子：白色棉质中筒袜，袜口一圈荷叶边\n鞋：白色毛绒平底包头拖鞋，鞋面一个浅蓝色缎带小蝴蝶结\n发饰规则（只提取发饰，不画头发）：洗完擦干后松松披着，在一侧耳边用一条白色缎带系一个小蝴蝶结\nComposition: large empty front garment view and smaller consistent back view, plus separate shoes, socks and explicitly described accessories. Do not add any optional or extra garments; draw no small items. Background must stay near-white paper, never dark; never draw hair. Hair ribbons/headbands may be drawn alone, never hair. Show full garments unclipped with generous margins. Short title “白色荷叶领宽松睡衣外套配蕾丝边吊带睡裙”; only short useful labels, not the entire description. Do not copy the reference image’s Set 01/09 numbering; omit set numbers entirely.\nOnly empty garments laid flat. No people, skin, face, head, hair, body silhouettes, mannequins or anatomical shaping. No underwear, safety shorts, invented items, logos or watermark. Sweet refined Japanese wardrobe reference, same visual language as the reference image.\n\nThe SECOND image is a garment-design reference only: take ONLY the clothing style (cut, collar, sleeves, hem, print, trims) from it. Ignore the person, pose, body, hair, halo, pillow, art style, lighting, background and any text in it. Art style comes only from the FIRST image. Draw the garments modestly as empty flat clothing.",
+    "settings": {
+      "image_model": "gpt-image-2.6-sunburst",
+      "size": "1536x1024",
+      "quality": "high"
+    },
+    "seconds": 29
+  }
+]
