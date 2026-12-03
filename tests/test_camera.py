@@ -857,7 +857,8 @@ def test_delivery_note_names_the_request_without_repeating_description(setup):
         record = await service.submit("群友想看脚部", "-1464541256", "private", dict(SNAPSHOT))
         await service.process(record)
         call = ctx.maisaka.context.append.await_args
-        note = "↑ 这张是给田晓钟拍的，回应「拍一张看看」(msg_id=-1464541256)"
+        note = ("↑ 这张是给田晓钟拍的，回应「拍一张看看」(msg_id=-1464541256)。"
+                "拍法：手持拍摄，双手持机在桌面上方（被问到怎么拍、谁拍的时照此说明）")
         assert call.kwargs["segments"] == [{"type": "text", "data": note}]
         assert call.kwargs["visible_text"] == note
         assert call.kwargs["message_id"] == "camera-delivery:" + record["id"]
@@ -1060,6 +1061,19 @@ def test_requester_cannot_be_the_photographer(setup):
 def test_photo_origin_names_who_took_it():
     assert module.photo_origin({"share": {"source": "Niya", "caption": "美术课 Niya 帮我拍的。"}}) == "是Niya帮 Mittes 拍的照片，来历：美术课 Niya 帮我拍的"
     assert module.photo_origin({}) == "是 Mittes 刚用手机拍的"
+    timer = {"plan": {"shot": {"method": "timer", "phone": "她将手机竖着靠稳在床边柜上，设好定时后回到被窝。"}}}
+    assert module.photo_origin(timer) == "是 Mittes 刚用手机拍的（拍法：手机放着定时拍，她将手机竖着靠稳在床边柜上，设好定时后回到被窝）"
+
+
+def test_delivery_note_tells_planner_how_she_took_it():
+    # 12-04 睡前照：回填只说给谁拍的，被问“是谁在给米米拍照”时 planner 只能写“拍摄方式不确定”
+    record = {"requester_name": "月光虾", "source_msg_id": "1", "source_text": "来点睡前美图", "instruction": "",
+              "plan": {"photo_kind": "face", "asked_for": "face",
+                       "shot": {"method": "timer", "phone": "手机靠在床边柜上。"}}}
+    assert module.delivery_note(record).endswith(
+        "(msg_id=1)。拍法：手机放着定时拍，手机靠在床边柜上（被问到怎么拍、谁拍的时照此说明）")
+    record["plan"]["shot"]["method"] = "helper"  # 别人帮拍走 share 的来历说明，这里不重复
+    assert module.delivery_note(record).endswith("(msg_id=1)")
 
 
 def test_named_helper_absent_is_declined_with_their_name(setup):

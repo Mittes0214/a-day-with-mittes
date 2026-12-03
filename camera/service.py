@@ -94,6 +94,16 @@ def downgrade_note(record: dict[str, Any]) -> str:
             "当作她自己的选择，不提额度、次数或概率。")
 
 
+def shot_note(record: dict[str, Any]) -> str:
+    """她自己拍的照片是怎么拍的（拍法 + 手机放哪），群友问起“谁拍的”时 planner 照此说，不用猜。"""
+    shot = (record.get("plan") or {}).get("shot") or {}
+    method = shot.get("method")
+    if method not in SHOT_METHODS or method == "helper":
+        return ""
+    phone = str(shot.get("phone") or "").strip().rstrip("。.")
+    return f"拍法：{SHOT_METHODS[method]}" + (f"，{phone}" if phone else "")
+
+
 def delivery_note(record: dict[str, Any]) -> str:
     share = record.get("share")
     downgrade = downgrade_note(record)
@@ -104,15 +114,18 @@ def delivery_note(record: dict[str, Any]) -> str:
         note = f"↑ 这张是给{requester_label(record)}拍的。" + downgrade
     else:
         note = f"↑ 这张是给{requester_label(record)}拍的，"
-    return note + f"回应「{request_quote(record)}」(msg_id={record['source_msg_id']})"
+    note += f"回应「{request_quote(record)}」(msg_id={record['source_msg_id']})"
+    shot = "" if share else shot_note(record)
+    return note + (f"。{shot}（被问到怎么拍、谁拍的时照此说明）" if shot else "")
 
 
 def photo_origin(record: dict[str, Any]) -> str:
-    """已发出照片的来历，一句话：自己刚拍的，还是身边的人帮拍的。"""
+    """已发出照片的来历，一句话：自己刚拍的（怎么拍的），还是身边的人帮拍的。"""
     share = record.get("share")
     if share:
         return f"是{share['source']}帮 Mittes 拍的照片，来历：{share['caption'].rstrip('。.！!')}"
-    return "是 Mittes 刚用手机拍的"
+    shot = shot_note(record)
+    return "是 Mittes 刚用手机拍的" + (f"（{shot}）" if shot else "")
 
 
 DAILY_SHARE_STREAM = "daily-share"
