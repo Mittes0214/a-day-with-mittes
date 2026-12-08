@@ -696,12 +696,11 @@ class ADayWithMittesPlugin(MaiBotPlugin):
     ) -> str:
         """planner 注入文本（设计文档 3.1）。
 
-        `所在` 直接给结论，不让 planner 自己拿当前时间去时段轴上比对——
-        它是导演，不该干查表的活，查错了还没人知道。
-        行程整条也给，是为了让它看得出「刚到家」还是「马上要出门」。
+        2026-12-08 起不再单列「所在：」一行（用户要求删除）；人在哪由行程表体现，
+        需要确切地点时 planner 调 get_mittes_schedule。``/status`` 仍显示所在。
+        行程整条给出，是为了让它看得出「刚到家」还是「马上要出门」。
 
-        行程排成一行不排表格：这是常驻注入，每轮都在，而 `所在` 已经把结论给了，
-        行程只用来提供前后脉络，不值得为排版多占四行。
+        行程排成一行不排表格：这是常驻注入，每轮都在，不值得为排版多占四行。
 
         **这一块打破了「一个活动名词都不能有」的纪律，是有意为之。**
         地点是最顺口的可复述内容，而实测 planner 会把这个块近乎整块转发给 replyer
@@ -714,14 +713,13 @@ class ADayWithMittesPlugin(MaiBotPlugin):
         早先（08-31）planner 版只有「她手上有一件小事」而没有内容，只能写出
         「等我忙完再讲」这种预告；现在给的是完整内容和「只接话、不转话题」的约束。
         """
-        store = self._require_store()
+        del moment, segment
         trail = _render_trail(state)
-        # 顺序是从外到内：一天的走向 → 此刻在哪 → 什么心情。
+        # 顺序是从外到内：一天的走向 → 什么心情。
         # 越靠后越贴近「她现在是什么样的人」，也越贴近 planner 要做的那个决定。
         lines = ["【Mittes 此刻】"]
         if trail:
             lines.append(f"行程表：{trail}")
-        lines.append(f"所在：{store.place_at(moment, segment, state)}")
         lines.append(f"心情：{state.mood}")
         if topic:
             lines.append(topic)
@@ -1254,7 +1252,7 @@ class ADayWithMittesPlugin(MaiBotPlugin):
         items: list[Any] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """插入所在与心情。"""
+        """插入行程与心情。"""
         session_id = str(kwargs.get("session_id") or "")
         if not items:
             return _hook_response(items, kwargs)
