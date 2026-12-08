@@ -20,7 +20,7 @@ from .prompts import (CHECK, DECLINE_GUIDANCE, DECLINE_REASONS, DIRECTOR, DIRECT
                       REVIEW, REVIEW_DECLINES, SAFE_REWRITE, SCENE_STYLE, SHARE_STYLE, STYLE, STYLE_CASUAL, STYLE_FACE_SHOWN)
 from .identity import message_image
 from .reference_images import build_references, normalize_pose_image, pose_image, pose_upload_name
-from .store import CameraStore, timestamp
+from .store import QUOTA_TIMEZONE, WEEKLY_WINDOW, CameraStore, timestamp
 from .trace import CameraTraceClient
 
 
@@ -33,10 +33,15 @@ DEFAULTS = {
     "quality": "high", "timeout_seconds": 300,
 }
 # 两种照片，按稀有程度从低到高：日常分享不限量；露脸每个聊天每天三张，每人每天一张（各聊天合计）。
+# 另外每人每周不论哪种合计最多三张（WEEKLY_PERSON_LIMIT）。
 PHOTO_KINDS = ("casual", "face")
 KIND_NAMES = {"casual": "日常分享", "face": "露脸照"}
 FACE_DAILY_LIMIT = 3
 FACE_PERSON_DAILY_LIMIT = 1
+# 每人每周（滚动 7 天，所有聊天、两种照片合计）最多三张，满了这次直接不拍
+WEEKLY_PERSON_LIMIT = 3
+# 在学校（日程时段 kind=上学）不拍露脸照，想看她本人也只拍日常分享
+SCHOOL_KIND = "上学"
 # 构图卡：日常分享一套，她自己拍的露脸照一套；身边的人帮拍不用卡
 CASUAL_CARDS = ("c_hold", "c_desk", "c_outfit", "c_feet", "c_lap", "c_table")
 FACE_CARDS = ("s_arm", "s_timer", "s_high")
@@ -296,7 +301,7 @@ class PhotoService:
         record = {
             "stream_id": stream_id, "source_msg_id": source_msg_id,
             "instruction": instruction.strip(), "source_text": source_text[:2000], "context": context,
-            "snapshot": snapshot, "settings": settings, "preview": preview, "prompt_version": "phone-photo-v21",
+            "snapshot": snapshot, "settings": settings, "preview": preview, "prompt_version": "phone-photo-v22",
             "images": [], "references": [],
             "previous_photo": None,
             "requester": requester, "requester_name": requester_name, "requester_persona": requester_persona,
@@ -307,6 +312,11 @@ class PhotoService:
             existing = await asyncio.to_thread(self.store.find, stream_id, source_msg_id)
             if existing is not None:
                 return existing
+            # 每周额度在预审前查：满了就不调模型，直接不拍
+            weekly = await asyncio.to_thread(self._weekly_decline, record)
+            if weekly is not None:
+                record["decline"] = weekly
+                return await asyncio.to_thread(self.store.create_declined, record)
             # 预审在入队前同步完成：此刻不方便拍、或光看请求就拍不成时，planner 当轮就拿到她怎么回，不会先答应再收回
             record["review"] = await self._review(record)
             if record["review"]["decision"] == "decline":
@@ -325,6 +335,23 @@ class PhotoService:
                 raise ValueError("姿势参考只用于聊天里的拍照请求")
             record["pose_reference"] = await self._save_pose(stream_id, pose_msg_id, pose_image_index)
         return await asyncio.to_thread(self.store.create, record)
+
+    def _weekly_decline(self, record: dict[str, Any]) -> dict[str, Any] | None:
+        """这个人最近 7 天已经有三张（两种合计、各聊天合计）就不拍；店长不受限。"""
+        if record["requester_persona"] == "Sweyn":
+            return None
+        taken = self.store.weekly_taken(record.get("requester"))
+        if len(taken) < WEEKLY_PERSON_LIMIT:
+            return None
+        reopen = (taken[len(taken) - WEEKLY_PERSON_LIMIT] + WEEKLY_WINDOW).astimezone(QUOTA_TIMEZONE)
+        return {
+            "reason_code": "weekly_limit",
+            "reason": f"这周已经给对方拍了 {len(taken)} 张照片（每人每周最多 {WEEKLY_PERSON_LIMIT} 张），"
+                      f"{reopen.month} 月 {reopen.day} 日 {reopen:%H:%M}（东京时间）之后才能再拍。",
+            "planner_guidance": "怎么回：用她自己的口吻婉拒，意思是这几天已经给对方拍过好几张了、过几天再说；"
+                                "不要提额度、张数上限这类规则，也不要编此刻不方便的理由。\n" + DECLINE_GUIDANCE,
+            "feedback_delivered": True,
+        }
 
     async def _review(self, record: dict[str, Any]) -> dict[str, Any]:
         """预审：此刻能不能拍、光看请求是不是拍不成；拍不了时写她此刻在做什么和怎么回。调用记录写进 model_calls 第一项。"""
@@ -371,7 +398,7 @@ class PhotoService:
 
     def _photo_options(self, record: dict[str, Any]) -> dict[str, list[str]]:
         """这次可用的照片种类，各自带上打乱好的构图卡。露脸每个聊天每天三张、每人每天一张（各聊天合计），
-        日常分享总是可用。店长、本地预览和每日分享不受额度限制。"""
+        日常分享总是可用。店长、本地预览和每日分享不受额度限制。在学校的时段谁要都不给露脸。"""
         exempt = record["quota"]["exempt"]
         used = {} if exempt else self.store.kinds_sent_today(record["stream_id"])
         used_by_person = {} if exempt else self.store.kinds_sent_today_to(record.get("requester"))
@@ -384,6 +411,8 @@ class PhotoService:
             return order + recent_kind  # 最近用过的排到最后，此刻只适合它时仍可选
 
         options = {"casual": shuffled(CASUAL_CARDS, CASUAL_AVOID)}
+        if record["snapshot"].get("kind") == SCHOOL_KIND:
+            return options
         if exempt or (used.get("face", 0) < FACE_DAILY_LIMIT and used_by_person.get("face", 0) < FACE_PERSON_DAILY_LIMIT):
             options["face"] = shuffled(FACE_CARDS, FACE_AVOID)
         return options

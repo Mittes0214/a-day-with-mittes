@@ -1308,3 +1308,19 @@ def test_preview_skips_review(setup):
         record = await service.submit("拍杯子", "source", "", dict(SNAPSHOT), preview=True)
         assert record["status"] == "queued" and client.review_calls == 0 and "review" not in record
     asyncio.run(run())
+
+
+def test_weekly_limit_declines_before_review_without_model_call(setup):
+    async def run():
+        service, ctx, client, _ = setup
+        for index in range(3):
+            record = service.store.create({"stream_id": "group", "source_msg_id": f"old-{index}", "requester_persona": "",
+                                           "requester": {"platform": "qq", "user_id": "user"}, "snapshot": {}})
+            record["status"] = "sent"
+            service.store.save(record)
+        record = await service.submit("拍杯子", "source", "private", dict(SNAPSHOT))
+        assert record["status"] == "declined"
+        assert record["decline"]["reason_code"] == "weekly_limit"
+        assert client.review_calls == 0
+        assert service.store.next_queued() is None
+    asyncio.run(run())

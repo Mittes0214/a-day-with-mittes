@@ -1,7 +1,7 @@
 """独立的相机任务归档。面板以只读 SQLite 连接读取同一份记录。"""
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -12,6 +12,11 @@ import uuid
 
 
 QUOTA_TIMEZONE = ZoneInfo("Asia/Tokyo")
+# 每人每周总额度：滚动 7 天，从这一刻起开始统计（更早的照片不算）
+WEEKLY_WINDOW = timedelta(days=7)
+WEEKLY_START = datetime(2026, 11, 30, tzinfo=QUOTA_TIMEZONE)
+# 已接下、还没结果的任务也先占着名额，免得连着几条请求都在第一张发出前放行
+HOLDING_STATUSES = ("sent", "queued", "planning", "generating", "checking", "repairing", "ready", "sending")
 
 
 def timestamp() -> str:
@@ -153,6 +158,27 @@ class CameraStore:
             if quota.get("day") == day and not quota.get("exempt") and not quota.get("reset") and kind and keep(record):
                 counts[kind] = counts.get(kind, 0) + 1
         return counts
+
+    def weekly_taken(self, requester: dict[str, Any] | None) -> list[datetime]:
+        """最近 7 天（不早于 WEEKLY_START）拍给这个人的照片的受理时间，从旧到新；两种照片合计、所有聊天合计。
+        已发出的和还在拍的都算；豁免、被重置、拒绝、失败的不算。"""
+        platform, user_id = (requester or {}).get("platform"), (requester or {}).get("user_id")
+        if not (platform and user_id):
+            return []
+        since = max(datetime.now(QUOTA_TIMEZONE) - WEEKLY_WINDOW, WEEKLY_START)
+        marks = ",".join("?" * len(HOLDING_STATUSES))
+        with closing(sqlite3.connect(self.db)) as con:
+            rows = con.execute(f"SELECT created_at, record FROM tasks WHERE status IN ({marks})", HOLDING_STATUSES).fetchall()
+        taken = []
+        for created_at, raw in rows:
+            record = json.loads(raw)
+            quota = record.get("quota") or {}
+            who = record.get("requester") or {}
+            moment = datetime.fromisoformat(created_at)
+            if (moment >= since and not quota.get("exempt") and not quota.get("reset")
+                    and who.get("platform") == platform and str(who.get("user_id")) == str(user_id)):
+                taken.append(moment)
+        return sorted(taken)
 
     def recent_cards(self, stream_id: str, limit: int = 4) -> list[str]:
         """这个聊天最近发出的照片用过的构图卡（从新到旧），排卡时避开刚用过的。"""

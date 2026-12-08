@@ -164,3 +164,77 @@ def test_recovery_marks_unfinished_tasks_without_retrying(store):
     assert store.get(planning["id"])["status"] == "interrupted"
     assert store.get(sending["id"])["status"] == "delivery_unknown"
     assert json.loads(json.dumps(store.get(sending["id"])))["events"][-1]["stage"] == "delivery_unknown"
+
+
+# ---- 每人每周总额度：滚动 7 天，两种照片、所有聊天合计最多三张；从 2026-11-30 零点（东京）起统计 ----
+
+def backdate(store, record, delta):
+    """把一条任务的受理时间往前挪，模拟几天前拍的照片。"""
+    moment = (datetime.now(module.QUOTA_TIMEZONE) - delta).astimezone(module.timezone.utc).isoformat()
+    with sqlite3.connect(store.db) as con:
+        con.execute("UPDATE tasks SET created_at=? WHERE id=?", (moment, record["id"]))
+
+
+def test_weekly_counts_every_kind_and_chat_and_pending_tasks(store):
+    koko = {"platform": "qq", "user_id": "koko"}
+    sent(store, 1, "casual", "c_hold", user="koko")
+    sent(store, 2, "face", "s_arm", user="koko", stream="other")
+    store.create(request(3, user="koko"))  # 已接下还没发出，也先占着
+    sent(store, 4, "face", "s_arm", user="niya")  # 别人不算
+    sent(store, 5, "face", "s_arm", user="koko", persona="Sweyn")  # 豁免不算
+    failed = store.create(request(6, user="koko"))
+    failed["status"] = "failed"
+    store.save(failed)  # 失败不算
+    assert len(store.weekly_taken(koko)) == 3
+    assert store.weekly_taken(None) == []
+
+
+def test_weekly_window_rolls_and_starts_at_11_30(store, monkeypatch):
+    koko = {"platform": "qq", "user_id": "koko"}
+    old = sent(store, 1, "casual", "c_hold", user="koko")
+    backdate(store, old, module.timedelta(days=7, minutes=1))  # 刚滑出 7 天
+    recent = sent(store, 2, "casual", "c_hold", user="koko")
+    backdate(store, recent, module.timedelta(days=6, hours=23))
+    assert len(store.weekly_taken(koko)) == 1
+    # 统计起点之前的照片不算，即使还在 7 天内
+    monkeypatch.setattr(module, "WEEKLY_START", datetime.now(module.QUOTA_TIMEZONE) - module.timedelta(days=3))
+    assert store.weekly_taken(koko) == []
+
+
+def test_weekly_limit_declines_until_the_oldest_falls_out(store):
+    service = service_for(store)
+    first = sent(store, 1, "casual", "c_hold", user="koko")
+    backdate(store, first, module.timedelta(days=5))
+    sent(store, 2, "face", "s_arm", user="koko")
+    assert service._weekly_decline(request(9, user="koko")) is None  # 两张，还能拍
+    sent(store, 3, "casual", "c_feet", user="koko", stream="other")
+    decline = service._weekly_decline(request(9, user="koko"))
+    assert decline["reason_code"] == "weekly_limit"
+    reopen = datetime.now(module.QUOTA_TIMEZONE) + module.timedelta(days=2)
+    assert f"{reopen.month} 月 {reopen.day} 日" in decline["reason"] and "3 张" in decline["reason"]
+    assert "额度" in decline["planner_guidance"] and service_module.DECLINE_GUIDANCE in decline["planner_guidance"]
+    assert service._weekly_decline(request(9, user="koko", persona="Sweyn")) is None
+    assert service._weekly_decline(request(9, user="niya")) is None
+
+
+def test_reset_also_frees_weekly(store):
+    for index in range(3):
+        sent(store, index, "casual", "c_hold", user="koko")
+    store.reset_quota()
+    assert store.weekly_taken({"platform": "qq", "user_id": "koko"}) == []
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"persona": "Sweyn"}, {"preview": True}])
+def test_no_face_photo_at_school(store, kwargs):
+    """在学校的时段（日程 kind=上学）谁要都只给日常分享，店长、豁免也一样；其他时段照常。"""
+    service = service_for(store)
+    at_school = store.create({**request(1, **kwargs), "snapshot": {"kind": "上学"}})
+    assert set(service._photo_options(at_school)) == {"casual"}
+    commuting = store.create({**request(2, **kwargs), "snapshot": {"kind": "通勤"}})
+    assert set(service._photo_options(commuting)) == {"casual", "face"}
+
+
+def test_director_asks_for_a_simple_expression():
+    from importlib import import_module
+    director = import_module("plugins.01_a_day_with_mittes.camera.prompts").DIRECTOR
+    assert "look 只写一个好画的简单神情" in director and "由来和依据写进 basis" in director

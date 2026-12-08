@@ -892,7 +892,7 @@ class ADayWithMittesPlugin(MaiBotPlugin):
         return {
             "captured_at": moment.isoformat(), "logical_day": day.isoformat(), "slot": segment.slot,
             "title": segment.title, "place": self._require_store().place_at(moment, segment, state), "places": state.places,
-            "skeleton_place": segment.place, "weather": self._day_weather(day),
+            "skeleton_place": segment.place, "kind": segment.kind, "weather": self._day_weather(day),
             "outfit": segment.outfit,
             "outfit_details": {key: value for key, value in outfit.parts.items() if key != "underwear"} if outfit else {},
             "outfit_optional": outfit.optional if outfit else "",
