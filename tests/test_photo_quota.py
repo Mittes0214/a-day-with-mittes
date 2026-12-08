@@ -105,14 +105,14 @@ def test_owner_and_preview_get_every_kind(store, kwargs):
 
 def test_cards_avoid_the_ones_just_used_in_this_chat(store):
     service = service_for(store)
-    sent(store, 1, "casual", "c_feet")
+    sent(store, 1, "casual", "c_lap")
     sent(store, 2, "casual", "c_hold")
     sent(store, 3, "face", "s_timer", user="someone-else")
     for index in range(20):
         options = service._photo_options(store.create(request(100 + index)))
-        assert sorted(options["casual"]) == sorted(service_module.CASUAL_CARDS)
-        # 最近两张日常分享卡排到最后（新的在前），此刻只适合它们时仍可选
-        assert options["casual"][-2:] == ["c_hold", "c_feet"]
+        assert sorted(options["casual"]) == sorted([*service_module.CASUAL_CARDS, "c_feet"])
+        # 最近两张日常分享卡排到最后（新的在前），此刻只适合它们时仍可选；脚下卡只给点名看鞋袜的，总在最末
+        assert options["casual"][-3:] == ["c_hold", "c_lap", "c_feet"]
         assert options["face"][-1] == "s_timer"
 
 
@@ -207,7 +207,7 @@ def test_weekly_limit_declines_until_the_oldest_falls_out(store):
     backdate(store, first, module.timedelta(days=5))
     sent(store, 2, "face", "s_arm", user="koko")
     assert service._weekly_decline(request(9, user="koko")) is None  # 两张，还能拍
-    sent(store, 3, "casual", "c_feet", user="koko", stream="other")
+    sent(store, 3, "casual", "c_lap", user="koko", stream="other")
     decline = service._weekly_decline(request(9, user="koko"))
     assert decline["reason_code"] == "weekly_limit"
     reopen = datetime.now(module.QUOTA_TIMEZONE) + module.timedelta(days=2)

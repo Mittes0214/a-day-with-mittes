@@ -43,7 +43,9 @@ WEEKLY_PERSON_LIMIT = 3
 # 在学校（日程时段 kind=上学）不拍露脸照，想看她本人也只拍日常分享
 SCHOOL_KIND = "上学"
 # 构图卡：日常分享一套，她自己拍的露脸照一套；身边的人帮拍不用卡
-CASUAL_CARDS = ("c_hold", "c_desk", "c_outfit", "c_feet", "c_lap", "c_table")
+CASUAL_CARDS = ("c_hold", "c_desk", "c_outfit", "c_lap", "c_table")
+# 脚下：只在对方点名要看鞋或袜子时用，不参与打乱，总排在日常分享的最后
+FEET_CARD = "c_feet"
 FACE_CARDS = ("s_arm", "s_timer", "s_high")
 # 排卡时避开这个聊天最近用过的：日常分享避开两张，露脸避开一张
 CASUAL_AVOID = 2
@@ -301,7 +303,7 @@ class PhotoService:
         record = {
             "stream_id": stream_id, "source_msg_id": source_msg_id,
             "instruction": instruction.strip(), "source_text": source_text[:2000], "context": context,
-            "snapshot": snapshot, "settings": settings, "preview": preview, "prompt_version": "phone-photo-v22",
+            "snapshot": snapshot, "settings": settings, "preview": preview, "prompt_version": "phone-photo-v23",
             "images": [], "references": [],
             "previous_photo": None,
             "requester": requester, "requester_name": requester_name, "requester_persona": requester_persona,
@@ -410,7 +412,7 @@ class PhotoService:
             random.shuffle(order)
             return order + recent_kind  # 最近用过的排到最后，此刻只适合它时仍可选
 
-        options = {"casual": shuffled(CASUAL_CARDS, CASUAL_AVOID)}
+        options = {"casual": shuffled(CASUAL_CARDS, CASUAL_AVOID) + [FEET_CARD]}
         if record["snapshot"].get("kind") == SCHOOL_KIND:
             return options
         if exempt or (used.get("face", 0) < FACE_DAILY_LIMIT and used_by_person.get("face", 0) < FACE_PERSON_DAILY_LIMIT):
