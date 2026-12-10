@@ -215,7 +215,7 @@ def test_view_avatar_targets(service):
 
 
 def test_legacy_selfie_is_recognised_without_inventing_time(service):
-    raw = (Path("/home/mittes/Mittes-1.0.0-dev/doc/Mittes人设图") / "0629-20260707-102522_自拍_0.jpg")
+    raw = (Path("/home/mittes/Mittes-1.0.0-dev/assets/character/人设图") / "0629-20260707-102522_自拍_0.jpg")
     if not raw.is_file():
         pytest.skip("本机没有旧自拍原图")
     service.target["m1"] = message(degrade(raw.read_bytes()))
