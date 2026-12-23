@@ -16,7 +16,7 @@
 组件：
 - Tool ``get_current_schedule``：事实层，返回当前时段的故事化文本
 - Tool ``get_weather``：实时天气查询
-- Hook ``maisaka.planner.before_request``：planner 状态层注入
+- Hook ``maisaka.planner.before_request``：planner 状态层注入；聊天图片是她发过的照片时在图后写明
 - Hook ``maisaka.replyer.before_model_request``：replyer 语气与谈资注入
 - Command ``/status *``：调试命令，仅 operator
 
@@ -1077,6 +1077,25 @@ class ADayWithMittesPlugin(MaiBotPlugin):
         while position < len(updated) and updated[position].get("item_type") == "FunctionCallOutputItem":
             position += 1
         updated.insert(position, await self._outfit_reference_item(names))
+        return _hook_response(updated, kwargs)
+
+    @HookHandler(
+        "maisaka.planner.before_request",
+        name="own_photo_planner",
+        description="别人发来的图是 Mittes 发过的照片时，在那张图后面写明",
+        mode="blocking",
+        timeout_ms=5000,
+        error_policy="skip",
+    )
+    async def handle_own_photo_planner_request(
+        self, items: list[Any] | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        """只改当前模型请求，不进入聊天历史。"""
+        if not items or self._identity is None:
+            return {"success": True, "action": "continue"}
+        updated = await asyncio.to_thread(self._identity.annotate, items, str(kwargs.get("session_id") or ""))
+        if updated is None:
+            return {"success": True, "action": "continue"}
         return _hook_response(updated, kwargs)
 
     @HookHandler(

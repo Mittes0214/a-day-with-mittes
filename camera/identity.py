@@ -1,4 +1,7 @@
-"""别人发图问「这是你吗」：先认是不是她发出去的照片（相机照片、旧自拍）或当前 QQ 头像，认不出再按外貌比对。
+"""认出别人发来的图是不是她自己的照片。
+
+每轮 planner 请求前自动比对聊天里的图，是她公开过的照片就在那张图后面写明（``annotate``）；
+别人问「这是你吗」时由工具判断：先认照片（相机照片、旧自拍）或当前 QQ 头像，认不出再按外貌比对。
 
 照片经 QQ 转发会被重新压缩、缩放，字节摘要对不上，所以用 256 位差值哈希（dHash）比。
 实测（2026-11-24，227 张相机成品）：压成 JPEG q55 并缩到 40% 后距离 ≤ 8；
@@ -35,6 +38,7 @@ AVATAR_TIMEOUT_SECONDS = 20
 AVATAR_CACHE_SECONDS = 600
 RESULT_CACHE_SECONDS = 1800
 COMPARE_TIMEOUT_SECONDS = 90
+IMAGE_HASH_CACHE_SIZE = 512
 COMPARE_MAX_EDGE = 1024
 COMPARE_JPEG_QUALITY = 90
 VERDICTS = ("match", "similar", "not_match", "uncertain")
@@ -222,8 +226,8 @@ class PhotoArchive:
             })
         return photos
 
-    def match(self, target: int) -> Optional[Tuple[Dict[str, Any], int]]:
-        """找哈希距离最近、且在阈值内的公开照片。"""
+    def hashed(self) -> List[Tuple[Dict[str, Any], int]]:
+        """全部公开照片和各自的哈希，没算过的现算并缓存。"""
         photos = self.published()
         with closing(sqlite3.connect(self.db)) as con, con:
             known = dict(con.execute("SELECT sha256, dhash FROM hashes"))
@@ -231,14 +235,40 @@ class PhotoArchive:
                 if photo["sha256"] not in known and photo["path"].is_file():
                     known[photo["sha256"]] = format(dhash(photo["path"].read_bytes()), "x")
                     con.execute("INSERT OR REPLACE INTO hashes VALUES (?, ?)", (photo["sha256"], known[photo["sha256"]]))
-        best: Optional[Tuple[Dict[str, Any], int]] = None
-        for photo in photos:
-            if photo["sha256"] not in known:
-                continue
-            gap = distance(target, int(known[photo["sha256"]], 16))
-            if gap <= MATCH_DISTANCE and (best is None or gap < best[1]):
-                best = (photo, gap)
-        return best
+        return [(photo, int(known[photo["sha256"]], 16)) for photo in photos if photo["sha256"] in known]
+
+    def match(self, target: int) -> Optional[Tuple[Dict[str, Any], int]]:
+        """找哈希距离最近、且在阈值内的公开照片。"""
+        return nearest(target, self.hashed())
+
+
+def nearest(target: int, candidates: List[Tuple[Any, int]]) -> Optional[Tuple[Any, int]]:
+    """返回 (候选, 距离)；最近的也超出阈值时返回 None。"""
+    best = min(((value, distance(target, known)) for value, known in candidates),
+               key=lambda item: item[1], default=None)
+    return best if best is not None and best[1] <= MATCH_DISTANCE else None
+
+
+def photo_note(photo: Dict[str, Any], stream_id: str) -> str:
+    """写在聊天图片后面的一句说明。"""
+    who = f"{photo['helper']}帮你拍的" if photo["helper"] else "你自己用手机拍的"
+    if photo["channel"] == "qzone":
+        where = "发在你的 QQ 空间"
+    elif photo["stream_id"] == stream_id:
+        where = "当时就发在这个聊天里"
+    else:
+        where = "之前发在别的聊天里"
+    subject = "照片里的人就是你" if photo["contains_mittes"] else "画面里没有你本人"
+    return f"（这张图是你发过的照片，{subject}：东京时间 {photo['taken_at']} 在{photo['place']}{who}，{where}。）"
+
+
+def is_others_message(item: Dict[str, Any]) -> bool:
+    """是不是别人发的聊天消息；她自己发的、工具结果和参考图都不算。"""
+    parts = item.get("parts") or []
+    if item.get("item_type") != "UserMessageItem" or not parts or parts[0].get("type") != "text":
+        return False
+    head = parts[0]["text"].split("\n", 1)[0]
+    return head.startswith("<message ") and 'is_self_message="true"' not in head
 
 
 def describe_photo(photo: Dict[str, Any], stream_id: str) -> str:
@@ -269,6 +299,7 @@ class IdentityService:
         self._avatar: Optional[Tuple[float, int]] = None
         self._results: Dict[str, Tuple[float, Dict[str, Any]]] = {}
         self._reference_images: Optional[List[bytes]] = None
+        self._image_hashes: Dict[str, int] = {}
         legacy = json.loads((plugin_dir / "camera" / "legacy_selfies.json").read_text())["photos"]
         self._legacy = [(entry["title"], int(entry["dhash"], 16)) for entry in legacy]
 
@@ -324,6 +355,53 @@ class IdentityService:
             self._avatar = (now, await asyncio.to_thread(dhash, raw))
         return self._avatar[1]
 
+    # ---------- 聊天图片标注 ----------
+
+    def annotate(self, items: List[Dict[str, Any]], stream_id: str) -> Optional[List[Dict[str, Any]]]:
+        """别人发的图里有她发过的照片时，在那张图后面加一句说明；一张都没有就返回 None。
+
+        只比哈希，不请求模型也不取头像。同一张图每轮都会再出现，图的哈希按内容缓存；
+        公开照片每轮重新读，刚发出去的照片马上能认。
+        """
+        targets = [index for index, item in enumerate(items) if is_others_message(item)
+                   and any(part.get("type") == "image" for part in item["parts"])]
+        if not targets:
+            return None
+        photos = self.archive.hashed()
+        updated = list(items)
+        changed = False
+        for index in targets:
+            parts: List[Dict[str, Any]] = []
+            for part in items[index]["parts"]:
+                parts.append(part)
+                if part.get("type") != "image":
+                    continue
+                note = self._note(self._image_hash(part["image_base64"]), photos, stream_id)
+                if note:
+                    parts.append({"type": "text", "text": note})
+                    changed = True
+            updated[index] = {**items[index], "parts": parts}
+        return updated if changed else None
+
+    def _image_hash(self, encoded: str) -> int:
+        key = hashlib.sha256(encoded.encode()).hexdigest()
+        value = self._image_hashes.pop(key, None)
+        if value is None:
+            value = dhash(base64.b64decode(encoded))
+        self._image_hashes[key] = value
+        if len(self._image_hashes) > IMAGE_HASH_CACHE_SIZE:
+            del self._image_hashes[next(iter(self._image_hashes))]
+        return value
+
+    def _note(self, target: int, photos: List[Tuple[Dict[str, Any], int]], stream_id: str) -> str:
+        found = nearest(target, photos)
+        if found is not None:
+            return photo_note(found[0], stream_id)
+        legacy = nearest(target, self._legacy)
+        if legacy is not None:
+            return f"（这张图是你以前发过的自拍「{legacy[0]}」，照片里的人就是你；具体拍摄时间和地点没有记录。）"
+        return ""
+
     # ---------- 认图 ----------
 
     async def identify(self, stream_id: str, msg_id: str, image_index: int) -> Dict[str, Any]:
@@ -350,8 +428,8 @@ class IdentityService:
             photo, gap = found
             return {"result": "photo", "photo": {k: v for k, v in photo.items() if k != "path"},
                     "photo_id": photo["id"], "distance": gap, "avatar": avatar}
-        legacy = min(((title, distance(target, value)) for title, value in self._legacy), key=lambda item: item[1])
-        if legacy[1] <= MATCH_DISTANCE:
+        legacy = nearest(target, self._legacy)
+        if legacy is not None:
             return {"result": "legacy_selfie", "title": legacy[0], "distance": legacy[1], "avatar": avatar}
         if avatar:
             return {"result": "avatar"}

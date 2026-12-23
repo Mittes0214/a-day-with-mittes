@@ -233,3 +233,59 @@ def test_rendered_sentences_have_no_doubled_punctuation(service):
     service.target["m2"] = message(pattern(2))
     content = asyncio.run(service.svc.identify(STREAM, "m2", 0))["content"]
     assert "。。" not in content and "不要编拍摄时间地点" in content
+
+
+def chat_item(raw: bytes, head: str = '<message msg_id="1" user="阿七">\n') -> dict:
+    return {"item_type": "UserMessageItem", "meta": {"item_id": "i"},
+            "parts": [{"type": "text", "text": head},
+                      {"type": "image", "image_format": "png", "image_base64": base64.b64encode(raw).decode()},
+                      {"type": "text", "text": "这是什么"}]}
+
+
+def test_annotate_puts_note_right_after_own_photo(service):
+    raw = pattern(1)
+    add_task(service.root, "sent", raw, stream_id="stream-b")
+    items = [chat_item(pattern(2)), chat_item(degrade(raw))]
+    updated = service.svc.annotate(items, STREAM)
+    assert updated[0]["parts"] == items[0]["parts"]
+    assert [part["type"] for part in updated[1]["parts"]] == ["text", "image", "text", "text"]
+    note = updated[1]["parts"][2]["text"]
+    assert "照片里的人就是你" in note and "2026-11-23 19:46 在厨房你自己用手机拍的" in note
+    assert "别的聊天" in note and "阿七" not in note
+    assert len(items[1]["parts"]) == 3  # 不改传入的 item
+    assert FakeClient.calls == [] and service.avatar["calls"] == []
+
+
+def test_annotate_scene_photo_is_not_called_her(service):
+    raw = pattern(3)
+    add_task(service.root, "sent", raw, plan={"contains_mittes": False}, share={"source": "Niya"})
+    note = service.svc.annotate([chat_item(raw)], STREAM)[0]["parts"][2]["text"]
+    assert "画面里没有你本人" in note and "Niya帮你拍的" in note and "当时就发在这个聊天里" in note
+
+
+def test_annotate_skips_own_messages_tool_results_and_strangers(service):
+    raw = pattern(1)
+    add_task(service.root, "sent", raw)
+    own = chat_item(raw, '<message msg_id="2" user="Mittes" is_self_message="true">\n')
+    assert service.svc.annotate([own, chat_item(raw, "成功发送图片："), chat_item(pattern(2))], STREAM) is None
+
+
+def test_annotate_recognises_photo_sent_after_first_look(service):
+    raw = pattern(1)
+    assert service.svc.annotate([chat_item(raw)], STREAM) is None
+    add_task(service.root, "sent", raw)
+    assert service.svc.annotate([chat_item(raw)], STREAM) is not None
+    assert len(service.svc._image_hashes) == 1
+
+
+def test_planner_hook_returns_annotated_items(service):
+    plugin_module = importlib.import_module("plugins.01_a_day_with_mittes.plugin")
+    plugin = plugin_module.ADayWithMittesPlugin()
+    plugin._identity = service.svc
+    raw = pattern(1)
+    add_task(service.root, "sent", raw)
+    result = asyncio.run(plugin.handle_own_photo_planner_request(items=[chat_item(raw)], session_id=STREAM, item_schema_version=1))
+    assert result["modified_kwargs"]["item_schema_version"] == 1
+    assert "你发过的照片" in result["modified_kwargs"]["items"][0]["parts"][2]["text"]
+    untouched = asyncio.run(plugin.handle_own_photo_planner_request(items=[chat_item(pattern(2))], session_id=STREAM))
+    assert untouched == {"success": True, "action": "continue"}
